@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Editorial inbox · Innovative Hype</title>
+<!-- DEV-ONLY. Served by scripts/serve.py, never by scripts/deploy_site.sh.
+     Approve / Reject / Reset append to content/decisions.jsonl via
+     POST /api/decision and rebuild web/collection.json. -->
+<script>
+try {
+  const t = localStorage.getItem('ih-theme');
+  document.documentElement.dataset.theme = t === 'dark' || t === 'light' ? t
+    : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+} catch (e) {}
+</script>
+<link rel="stylesheet" href="/assets/ih-site.css">
+<style>
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 24px; }
+.toolbar select, .toolbar input { font: 500 15px var(--body); padding: 10px 14px; border-radius: 999px; border: 1px solid var(--tint-strong); background: var(--bg); color: var(--ink); }
+.toolbar input { min-width: 240px; }
+.stats { font-size: 14px; color: var(--soft); margin-top: 14px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; padding: 20px 0; border-bottom: 1px solid var(--tint); }
+.row .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 6px; }
+.row .warn { color: #b4441b; font-size: 14px; margin-top: 6px; }
+.row textarea { width: 100%; min-height: 64px; font: 400 14px/1.4 var(--body); padding: 8px 10px; border-radius: 12px; border: 1px solid var(--tint-strong); background: var(--bg); color: var(--ink); }
+.row .actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.row .actions button { padding: 8px 14px; font-size: 14px; }
+.status { font-weight: 600; text-transform: uppercase; font-size: 12px; letter-spacing: .08em; }
+.status.approved { color: #2f7d32; } .status.rejected { color: #b4441b; } .status.pending { color: var(--soft); }
+.err { color: #b4441b; font-size: 13px; margin-top: 6px; }
+@media (max-width: 760px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-kicker">Dev only · not deployed</div>
+  <h1 class="page-title">Editorial inbox</h1>
+  <p class="page-dek">Everything in the collection, approved or not. Only approved items reach the public pages and the newsletter. A note becomes the commentary shown with the item.</p>
+  <div class="toolbar">
+    <select id="fStatus"><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="">Any status</option></select>
+    <select id="fSection"><option value="">All sections</option></select>
+    <select id="fKind"><option value="">All kinds</option></select>
+    <input id="fText" type="search" placeholder="Search text or title">
+  </div>
+  <div class="stats" id="stats">Loading…</div>
+  <div id="list"></div>
+  <button class="nav-pill" id="more" type="button" style="margin-top:20px;display:none">Show more</button>
+</div>
+<script>
+(function () {
+  'use strict';
+  var items = [], shown = 50;
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+  function matches(it) {
+    var s = $('fStatus').value, sec = $('fSection').value, k = $('fKind').value, q = $('fText').value.trim().toLowerCase();
+    if (s && it.status !== s) return false;
+    if (sec && it.section !== sec) return false;
+    if (k && it.kind !== k) return false;
+    if (q && ((it.text || '') + ' ' + (it.title || '')).toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  }
+
+  function row(it) {
+    var r = el('div', 'row');
+    var left = el('div');
+    var meta = el('div', 'item-meta');
+    meta.appendChild(el('span', 'status ' + it.status, it.status));
+    meta.appendChild(el('span', 'label', it.section + ' · ' + it.kind));
+    if (it.kind_source && it.kind_source !== 'drop') meta.appendChild(el('span', null, 'kind from ' + it.kind_source));
+    if (it.account) meta.appendChild(el('span', null, '@' + it.account));
+    if (it.reposted_from) meta.appendChild(el('span', null, 'of @' + it.reposted_from));
+    if (it.date) meta.appendChild(el('span', null, it.date.slice(0, 10)));
+    meta.appendChild(el('span', null, it.id));
+    left.appendChild(meta);
+    if (it.title) left.appendChild(el('div', 'item-title', it.title + (it.year ? ' (' + it.year + ')' : '')));
+    if (it.text != null) left.appendChild(el('div', 'text', it.text || '(media only)'));
+    if (it.why) left.appendChild(el('div', 'text', it.why));
+    if (it.notes) left.appendChild(el('div', 'text', it.notes));
+    if (it.why_draft || it.notes_draft) left.appendChild(el('div', 'warn', 'Placeholder copy. Rewrite it in content/entries.yaml and set the draft flag to false, or it will not publish even when approved.'));
+    var links = el('div', 'item-links');
+    var u = it.permalink || (it.embed && it.embed.url);
+    if (u && /^https:\/\//.test(u)) { var a = el('a', null, 'Open'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; links.appendChild(a); }
+    left.appendChild(links);
+
+    var right = el('div');
+    var note = el('textarea');
+    note.placeholder = 'Commentary (optional)';
+    note.value = it.commentary || '';
+    right.appendChild(note);
+    var actions = el('div', 'actions');
+    var err = el('div', 'err');
+    [['approved', 'Approve'], ['rejected', 'Reject'], ['pending', 'Reset']].forEach(function (p) {
+      var b = el('button', 'nav-pill', p[1]);
+      b.type = 'button';
+      b.addEventListener('click', async function () {
+        err.textContent = '';
+        try {
+          var res = await fetch('/api/decision', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: it.id, decision: p[0], note: note.value }) });
+          var out = await res.json();
+          if (!out.ok) throw new Error(out.error || ('HTTP ' + res.status));
+          it.status = p[0];
+          it.commentary = note.value;
+          r.replaceWith(row(it));
+          stats();
+        } catch (e) { err.textContent = 'Not saved: ' + e.message; }
+      });
+      actions.appendChild(b);
+    });
+    right.appendChild(actions);
+    right.appendChild(err);
+    r.appendChild(left);
+    r.appendChild(right);
+    return r;
+  }
+
+  function stats() {
+    var c = { pending: 0, approved: 0, rejected: 0 };
+    items.forEach(function (it) { c[it.status] = (c[it.status] || 0) + 1; });
+    $('stats').textContent = items.length + ' items · ' + c.approved + ' approved · ' + c.pending + ' pending · ' + c.rejected + ' rejected';
+  }
+
+  function draw() {
+    var list = $('list');
+    list.textContent = '';
+    var pool = items.filter(matches);
+    pool.slice(0, shown).forEach(function (it) { list.appendChild(row(it)); });
+    if (!pool.length) list.appendChild(el('p', 'empty', 'Nothing matches.'));
+    $('more').style.display = pool.length > shown ? '' : 'none';
+  }
+
+  async function init() {
+    try {
+      var res = await fetch('/inbox.json?t=' + Date.now());
+      if (!res.ok) throw new Error('HTTP ' + res.status + ' (run scripts/build_collection.py)');
+      var data = await res.json();
+      items = data.items || [];
+    } catch (e) { $('stats').textContent = 'inbox.json failed to load: ' + e.message; return; }
+    var secs = {}, kinds = {};
+    items.forEach(function (it) { secs[it.section] = 1; kinds[it.kind] = 1; });
+    Object.keys(secs).sort().forEach(function (s) { $('fSection').appendChild(Object.assign(el('option', null, s), { value: s })); });
+    Object.keys(kinds).sort().forEach(function (k) { $('fKind').appendChild(Object.assign(el('option', null, k), { value: k })); });
+    ['fStatus', 'fSection', 'fKind', 'fText'].forEach(function (id) {
+      $(id).addEventListener(id === 'fText' ? 'input' : 'change', function () { shown = 50; draw(); });
+    });
+    $('more').addEventListener('click', function () { shown += 50; draw(); });
+    stats();
+    draw();
+  }
+  init();
+})();
+</script>
+</body>
+</html>
