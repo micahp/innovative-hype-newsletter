@@ -1,0 +1,22 @@
+[
+  {
+    "slug": "ai-agents-learning-cohort",
+    "title": "Let's build AI agents together.",
+    "date": "2026-12-22",
+    "type": "Announcement",
+    "summary": "A community-led study group for the Stanford AI agents course, with weekly workshops and a final project showcase.",
+    "body": "We're planning the first Innovative Hype learning cohort for January 2027. The idea is to work through publicly available Stanford AI agents course materials together, build our own agents and harnesses, and share what we learn.\n\nThe target start is mid-January. Workshop times and registration will be announced once they're finalized. This is an independent study group, not an official Stanford program.",
+    "published": true,
+    "motif": "cluster"
+  },
+  {
+    "slug": "wild-ai-austin",
+    "title": "Introducing Wild AI Austin",
+    "date": "2026-12-22",
+    "type": "Announcement",
+    "summary": "A monthly meetup for live AI demos and conversations in Austin.",
+    "body": "Wild AI Austin is a planned monthly gathering for people building with AI. The format is three live demos, each five to fifteen minutes, followed by conversations. No slides required.\n\nThe first event's venue and date are not confirmed yet. Follow Innovative Hype for updates.",
+    "published": true,
+    "motif": "rings"
+  }
+]
