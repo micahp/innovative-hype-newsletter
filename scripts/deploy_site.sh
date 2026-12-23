@@ -19,7 +19,8 @@ BACKUP_DIR="${BACKUP_DIR:-/var/backups/ih-site}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
 # Homepage served as index.html; everything else copied under its own name.
-PAGES=(brief.html newsletter.html)
+python3 "$REPO/scripts/build_editorial_site.py"
+PAGES=(brief.html newsletter.html news.html community.html labs.html about.html)
 DATA=(articles.json brief-cards.json brief-feed.json)
 
 for f in index.html "${PAGES[@]}" "${DATA[@]}"; do
@@ -46,6 +47,8 @@ cp -p "$SRC/index.html" "$DEST/index.html"
 for f in "${PAGES[@]}" "${DATA[@]}"; do
   cp -p "$SRC/$f" "$DEST/$f"
 done
+mkdir -p "$DEST/posts"
+rsync -a "$SRC/posts/" "$DEST/posts/"
 rsync -a --exclude '.DS_Store' "$SRC/assets/" "$DEST/assets/"
 
 echo "deployed to $DEST at $STAMP"
