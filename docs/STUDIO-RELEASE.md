@@ -1,0 +1,9 @@
+# Publication and Studio release
+
+The publication and Studio have independent document roots. Confirm the active virtual hosts on the server. Preserve a snapshot of each existing root and its configuration before a production change. The root-level index.html in this repository is distinct from the publication deployed by scripts/deploy_site.sh.
+
+1. Run `python3 scripts/build_editorial_site.py` and `python3 scripts/test_editorial_site.py`. Run `python3 scripts/build_studio.py /tmp/ih-studio-preview` for the separate Studio build. For the route tests use `python3 scripts/test_identity.py` with Playwright and Chromium installed. CHROMIUM can specify the browser executable.
+2. Confirm the $1,500 scope, example report, research protocol, cohort form, and Calendly availability. Both Studio CTAs point to the current general scheduling page. There is no payment or intake backend.
+3. Stage the current Studio root, including its existing index and signup backend. Run `bash scripts/deploy_studio.sh "$STUDIO_ROOT"` on that copy. On upgrade the old page remains at guides.html#start for the existing signup. A clean install instead receives the newsletter fallback. Confirm the old page can still submit from this path. Check / and /ai-audit/ including fonts and booking links.
+4. On the news host with current nonempty article and brief feeds, run `bash scripts/deploy_site.sh "$PUBLICATION_ROOT"` against a staged copy. Keep the existing cron and rsync dependencies. Check /news.html, /brief.html, the podcast archive and both cross-domain links. The production cron must run this revision to retain the new homepage.
+5. After review promote the two staged roots together. Verify HTTPS, assets and routes from a fresh session. To roll back, restore both original roots and the previous cron checkout. Never publish corpus, scripts or the repository root as public assets.

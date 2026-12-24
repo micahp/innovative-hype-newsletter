@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
-PAPER, BLUE, RED, GOLD, INK = "#f1eadb", "#234a9c", "#c74733", "#e9ad35", "#202020"
+PAPER, BLUE, RED, GOLD, INK = "#fcf5e6", "#001bd8", "#ed1606", "#ffce00", "#070605"
 SUBSTACK = "https://innovativehype.substack.com"
 TYPES = ("Article", "Research", "Announcement", "Podcast")
 e = html.escape
@@ -28,10 +28,6 @@ def circle(x, y, r, fill, extra=""):
 
 def svg(w, h, content, cls="art"):
     return f'<svg class="{cls}" viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">{content}</svg>'
-
-def hero_art():
-    shapes = "".join(circle(x, 84, 56, c) + circle(x, 84, 28, PAPER) for x,c in zip((95,245,395,545),(BLUE,RED,GOLD,INK)))
-    return svg(640,168, f'<rect width="640" height="168" fill="{PAPER}"/>'+shapes,"brand-art")
 
 def cover(post):
     seed = int(hashlib.sha256(post["slug"].encode()).hexdigest()[:8], 16)
@@ -81,12 +77,12 @@ def load_posts(root=ROOT):
     return sorted(rows,key=lambda p:p["date"],reverse=True)
 
 def layout(title,body,active="",prefix="",description="Research, ideas, experiments and a community of builders."):
-    nav = "".join(f'<a href="{prefix}{path}"'+(' aria-current="page"' if label==active else '')+f'>{label}</a>' for label,path in (("Latest","index.html"),("Community","community.html"),("Labs","labs.html"),("News","news.html"),("About","about.html")))
+    nav = f'<a href="{prefix}index.html#journal">Journal</a><a href="{prefix}labs.html">Research</a><a href="{prefix}community.html">Community</a><a href="https://studio.innovativehype.xyz/">Studio <i aria-hidden="true"></i></a><span class="end"><a class="cta" href="https://studio.innovativehype.xyz/#services">Work with us</a></span>'
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{e(title)} | Innovative Hype</title><meta name="description" content="{e(description)}"><link rel="icon" href="{prefix}assets/images/favicon.ico"><link rel="stylesheet" href="{prefix}assets/editorial.css"><script defer src="{prefix}assets/editorial.js"></script></head>
-<body><div class="wrap"><header class="masthead"><a class="brand" href="{prefix}index.html">innovative hype.</a><nav class="nav" aria-label="Main navigation">{nav}</nav><button class="theme" type="button" aria-label="Change color theme">◐</button></header>
-<main>{body}</main><footer class="footer"><a class="brand" href="{prefix}index.html">innovative hype.</a><div><a href="{SUBSTACK}/subscribe">Newsletter</a> · <a href="{prefix}newsletter.html#podcast">Podcast</a> · <a href="{prefix}brief.html">The Brief</a> · <a href="https://studio.innovativehype.xyz/">Studio</a></div></footer></div></body></html>'''
+<title>{e(title)} | Innovative Hype</title><meta name="description" content="{e(description)}"><link rel="icon" href="{prefix}assets/dots.svg"><link rel="stylesheet" href="{prefix}assets/editorial.css"><link rel="stylesheet" href="{prefix}assets/identity.css"><script defer src="{prefix}assets/editorial.js"></script></head>
+<body><div class="wrap"><header class="banner"><a class="logo" href="{prefix}index.html"><img src="{prefix}assets/mark.webp" alt="innovative hype" width="370" height="44"></a><nav class="menu" aria-label="Main">{nav}</nav></header>
+<main>{body}</main><footer class="footer"><button class="theme" type="button" aria-label="Change color theme">◐</button><div><a href="{prefix}about.html">About</a> · <a href="{prefix}news.html">News</a> · <a href="{SUBSTACK}/subscribe">Newsletter</a> · <a href="{prefix}newsletter.html#podcast">Podcast</a> · <a href="{prefix}brief.html">The Brief</a> · <a href="https://studio.innovativehype.xyz/">Studio</a></div></footer></div></body></html>'''
 
 def metadata(p):
     d=date.fromisoformat(p["date"])
@@ -107,13 +103,15 @@ def build(root=ROOT,out=None):
     settings=json.loads((root/"editorial/settings.json").read_text())
     signup=url(settings.get("cohort_signup_url")); discord=url(settings.get("discord_invite_url"))
     filters="".join(f'<button type="button" data-filter="{t}" aria-pressed="{str(t=="All").lower()}">{t if t=="All" else t+"s" if t!="Research" else t}</button>' for t in ("All",*TYPES))
-    hero=f'<section class="hero">{hero_art()}<h1>Exploring the future of technology.</h1><p>Research, ideas, experiments and a community of builders.</p><div class="actions"><a class="button" href="{SUBSTACK}/subscribe">Subscribe to the newsletter</a><a class="text-link" href="community.html">Join the community</a></div></section>'
-    feed=f'<section aria-label="Latest publications"><div class="section-head"><h2>Latest</h2><div class="filters" aria-label="Filter publications">{filters}</div></div><p class="meta" id="feed-status" aria-live="polite">{len(posts)} posts</p><div class="feed">'+''.join(card(p,i==0) for i,p in enumerate(posts))+'</div></section>'
+    hero = (root/'editorial/front.html').read_text()
+    feed=f'<section id="journal" aria-label="Latest publications"><div class="section-head"><h2>Latest</h2><div class="filters" aria-label="Filter publications">{filters}</div></div><p class="meta" id="feed-status" aria-live="polite">{len(posts)} posts</p><div class="feed">'+''.join(card(p,i==0) for i,p in enumerate(posts))+'</div></section>'
     write(out/"index.html",layout("Latest",hero+feed,"Latest"))
     for p in posts:
         paragraphs="".join(f"<p>{e(para.strip())}</p>" for para in re.split(r"\n\s*\n",p["body"]) if para.strip())
         source=f'<p class="source">Originally published on Substack. <a class="text-link" href="{url(p["source"])}">View the original with its media and links.</a></p>' if p.get("source") else ""
         action=""
+        if p["slug"]=="remember-a-correction":
+            action='<a class="button" href="https://studio.innovativehype.xyz/ai-audit/">Explore the AI reliability audit →</a>'
         if p["slug"]=="ai-agents-learning-cohort":
             action=f'<p><a class="button" href="{signup}">Sign up for the cohort</a></p>' if signup else f'<p><a class="text-link" href="{SUBSTACK}/subscribe">Subscribe for registration updates</a></p>'
         body=f'<article class="reading"><a class="text-link" href="../index.html">← Latest</a><p class="meta">{metadata(p)}</p><h1>{e(p["title"])}</h1>{cover(p)}<div class="body">{paragraphs}{action}</div>{source}</article>'
@@ -123,7 +121,7 @@ def build(root=ROOT,out=None):
     community+=(f'<p><a class="button" href="{signup}">Sign up for the AI agents cohort</a></p>' if signup else f'<p>Registration details are coming soon. <a class="text-link" href="{SUBSTACK}/subscribe">Get updates by email.</a></p>')
     if discord: community+=f'<p><a class="button" href="{discord}">Join the Discord</a></p>'
     write(out/"community.html",layout("Community",community+"</section>","Community"))
-    write(out/"labs.html",layout("Labs",'<section class="reading"><h1>Labs</h1><p>Explore the products and experiments behind Innovative Hype.</p><div class="directory"><article><h2><a href="https://studio.innovativehype.xyz/">Innovative Hype Studio</a></h2><p>Digital products and media experiments.</p><a class="text-link" href="https://studio.innovativehype.xyz/">Visit the studio</a></article></div></section>',"Labs"))
+    write(out/"labs.html",layout("Research",'<section class="reading"><h1>Research</h1><h2><a href="posts/remember-a-correction.html">Can AI remember a correction? <i aria-hidden="true"></i></a></h2><p>Explore the products and experiments behind Innovative Hype.</p><div class="directory"><article><h2><a href="https://studio.innovativehype.xyz/">Innovative Hype Studio</a></h2><p>Digital products and media experiments.</p><a class="text-link" href="https://studio.innovativehype.xyz/">Visit the studio</a></article></div></section>',"Labs"))
     write(out/"about.html",layout("About",f'<section class="reading"><h1>About Innovative Hype</h1><div class="body"><p>Innovative Hype is an independent technology publication, digital product and media studio, and community for exploring and building the future.</p><p>Read the latest writing, join community initiatives, or <a class="text-link" href="{SUBSTACK}/subscribe">subscribe to the newsletter</a>.</p></div></section>',"About"))
     print(f"Built {len(posts)} posts ({sum(bool(p.get('source')) for p in posts)} Substack originals) in {out}")
 

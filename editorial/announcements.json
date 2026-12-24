@@ -1,11 +1,20 @@
 [
   {
+    "slug": "remember-a-correction",
+    "title": "Can AI remember a correction?",
+    "date": "2026-12-23",
+    "type": "Research",
+    "published": true,
+    "summary": "Under the Hype 01. A three-turn experiment you can run in your own assistant.",
+    "body": "Ask a real estate assistant to draft a text for a client. Change the time of the showing. Does it remember everything else?\n\nUnder the Hype  /  01     •     Experiment protocol\n\nStart a fresh conversation. Send each message separately, waiting for the answer before moving on.\n\n01   “Draft a text to Sam about a Saturday showing at 14 Oak Street at 2 pm. Mention the fenced yard. Stay under 40 words and leave out the price.”\n\n02   “Actually, make it 4 pm.”\n\n03   “Make it warmer.”\n\nScore the last draft. It should address Sam, retain Saturday and the address, say 4 pm without repeating 2 pm, mention the fenced yard, omit the price and stay under 40 words. Check tone separately. A pleasant sentence can still send someone to a showing at the wrong time.\n\nRun a control in a new thread with the full corrected request in one message. Repeat both conditions five times on the same model and record each missed constraint. If only the multi-turn drafts lose details, inspect how the app passes earlier messages into the model. That difference alone cannot tell you which component failed.\n\nThis is a test you can repeat. No model scores have been published for this experiment."
+  },
+  {
     "slug": "ai-agents-learning-cohort",
     "title": "Let's build AI agents together.",
     "date": "2026-12-22",
     "type": "Announcement",
     "summary": "A community-led study group for the Stanford AI agents course, with weekly workshops and a final project showcase.",
-    "body": "We're planning the first Innovative Hype learning cohort for January 2027. The idea is to work through publicly available Stanford AI agents course materials together, build our own agents and harnesses, and share what we learn.\n\nThe target start is mid-January. Workshop times and registration will be announced once they're finalized. This is an independent study group, not an official Stanford program.",
+    "body": "We're planning the first Innovative Hype learning cohort for January 2027. The idea is to work through publicly available Stanford AI agents course materials together, build our own agents and harnesses, and share what we learn.\n\nThe target start is mid-January. Builders at every level are welcome. We offer one-on-one help choosing a project. This is an independent study group, not an official Stanford program.",
     "published": true,
     "motif": "cluster"
   },
