@@ -1,0 +1,125 @@
+# Hand-curated entries for the Innovative Hype collection.
+#
+# Social posts are NOT listed here. They come from the corpus (see
+# content/README.md). This file holds everything else: things to watch,
+# archive books and maps, lab projects, articles.
+#
+# NOTHING in this file is public until it is approved in
+# content/decisions.jsonl (scripts/editorial.py approve <id>, or the
+# Approve button on /inbox.html under scripts/serve.py).
+#
+# Every `why` and `notes` below was written as a placeholder, not by Micah.
+# `why_draft: true` / `notes_draft: true` mark that. Rewrite the text and set the
+# flag to false; the build refuses to publish an approved entry whose why or
+# notes is still a draft, so placeholder copy can never ship by accident.
+#
+# Fields
+#   id          stable, unique, "<section>:<slug>"; never change it once approved
+#   section     watch | archive-books | archive-maps | labs | articles | goypedia
+#   kind        film | documentary | series | channel | lecture | book | map | project | essay
+#   collection  the shelf it sits on inside the section (free text)
+#   title, year
+#   embed       optional. A YouTube, X or Instagram URL to embed on the site
+#   links       optional list of {label, url}; https only
+#   why         why someone should watch/read it, in Micah's words
+#   archive-only fields: source_name, source_url, publication_date,
+#     transcription_url, viewer_url, notes, related (list of ids)
+
+entries:
+
+  # ---------------- The Screening Room (/watch/) ----------------
+
+  - id: "watch:channel-5"
+    section: watch
+    kind: channel
+    collection: Independent journalism
+    title: Channel 5
+    links:
+      - {label: "Channel 5 on YouTube", url: "https://www.youtube.com/@channel5youtube"}
+    # Paste a specific episode URL here to embed it, e.g.
+    # embed: "https://www.youtube.com/watch?v=<id>"
+    why: "On-the-ground reporting and American subcultures."
+    why_draft: true
+
+  - id: "watch:the-matrix-1999"
+    section: watch
+    kind: film
+    collection: Essential cinema
+    title: The Matrix
+    year: 1999
+    why: "Technology, reality, systems, freedom and human agency."
+    why_draft: true
+
+  - id: "watch:manufacturing-consent-1992"
+    section: watch
+    kind: documentary
+    collection: Media literacy
+    title: "Manufacturing Consent: Noam Chomsky and the Media"
+    year: 1992
+    why: "Mass media, institutional power and the formation of public opinion."
+    why_draft: true
+
+  # ---------------- The Archive: books (/archive/books/) ----------------
+
+  - id: "archive-books:geneva-bible"
+    section: archive-books
+    kind: book
+    collection: Religious and linguistic history
+    title: The Geneva Bible
+    publication_date: ""        # fill from the copy you pick
+    source_name: ""             # which library or scan
+    source_url: ""              # https link to the digitized copy
+    viewer_url: ""              # high-resolution viewer, if the source has one
+    transcription_url: ""
+    notes: "Which edition and which digitized copy? Pick the source, then write what to look at in it."
+    notes_draft: true
+
+  # ---------------- The Archive: maps (/archive/maps/) ----------------
+
+  - id: "archive-maps:san-francisco-early"
+    section: archive-maps
+    kind: map
+    collection: Historical cartography
+    title: "San Francisco, early map (to be identified)"
+    publication_date: ""
+    source_name: ""
+    source_url: ""
+    viewer_url: ""
+    notes: "Placeholder for the old San Francisco map Micah described. Find the exact map, its date and its holding library before writing notes."
+    notes_draft: true
+
+  - id: "archive-maps:theatrum-orbis-terrarum"
+    section: archive-maps
+    kind: map
+    collection: World geography
+    title: Theatrum Orbis Terrarum (Abraham Ortelius)
+    publication_date: ""
+    source_name: ""
+    source_url: ""
+    viewer_url: ""
+    notes: "Suggested in the planning notes, not chosen by Micah yet. Keep it or delete this entry."
+    notes_draft: true
+
+  # ---------------- The Lab (/labs/) ----------------
+
+  - id: "labs:hum"
+    section: labs
+    kind: project
+    collection: Computational linguistics and creative tools
+    title: Hum
+    links:
+      - {label: "Source on GitHub", url: "https://github.com/micahp/hum"}
+    why: "Placeholder. Say what Hum is and why it belongs in the Lab."
+    why_draft: true
+
+  - id: "labs:gridiron-physics"
+    section: labs
+    kind: project
+    collection: Simulations
+    title: Gridiron Physics
+    links:
+      - {label: "Source on GitHub", url: "https://github.com/micahp/gridiron-physics"}
+    why: "Placeholder. Say what Gridiron Physics is and why it belongs in the Lab."
+    why_draft: true
+
+  # Goypedia: intentionally empty until its scope is defined.

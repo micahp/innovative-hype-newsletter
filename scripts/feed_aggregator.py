@@ -721,6 +721,31 @@ def main():
         except Exception as e:
             print(f"  persist merge skipped: {e}")
 
+    # === Follow-ups on kept stories (2026-12-13) ===
+    # The desk kept the Tidal AI-music ban for 8 runs; the songwriter lawsuit
+    # that followed ran only in an outlet no feed here carries. followups.py
+    # treats each story the desk kept in the last few weeks as a standing
+    # Google News search and adds what is new, marked `followup_of`. Added
+    # after the persistence merge so it dedupes against the whole pool, and
+    # before scoring so follow-ups rank like everything else.
+    # A failure here must not stop the pool refresh, and must not pass
+    # quietly either: the reason goes into output["followups"] and gates.py
+    # G13 fails on it.
+    try:
+        import followups
+        fu_articles, fu_meta = followups.collect(
+            set(seen_titles), {f["name"]: f["category"] for f in FEEDS})
+    except Exception as e:  # recorded below, and G13 fails on it
+        fu_articles = []
+        fu_meta = {"name": "followups_v1_gnews", "status": "error",
+                   "error": "%s: %s" % (type(e).__name__, e), "added": 0}
+        print("  FOLLOWUPS FAILED, none added this run: " + fu_meta["error"])
+    for fa in fu_articles:
+        fnorm = re.sub(r"[^a-z0-9]+", " ", fa["title"].lower()).strip()
+        if fnorm and fnorm not in seen_titles:
+            seen_titles[fnorm] = fa
+            all_articles.append(fa)
+
     all_articles.sort(key=lambda x: -x["_ts"])
 
     # Score every article, then flag the top N (skipping noise-capped ones).
@@ -831,6 +856,7 @@ def main():
         "feeds_fail": feeds_fail,
         "feeds_total": len(FEEDS),
         "feed_failures": fail_log,
+        "followups": fu_meta,
         "ranking": {
             # v2 = the fourth term. The name changes with the formula so a
             # stored articles.json says which scorer produced it.

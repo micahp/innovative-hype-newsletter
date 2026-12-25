@@ -213,7 +213,21 @@ def merge_account(account, drop_path, apply):
         if dt is None:
             rej["undateable"] += 1
             continue
+        kind = r.get("kind")
+        if kind == "repost":
+            # Someone else's words. These account files feed the voice
+            # profile, so a repost must not land here as if Micah wrote it.
+            # The Innovative Hype feed reads reposts straight from the drop
+            # (scripts/collection.py), so nothing is lost by keeping it out.
+            rej["repost_kept_out_of_voice_corpus"] += 1
+            continue
         row = {"id": rid, "date": fmt_corpus(dt), "text": r.get("text", "")}
+        if kind in ("post", "reply", "quote"):
+            row["kind"] = kind
+        for key in ("quoted_id", "in_reply_to_id"):
+            v = r.get(key)
+            if isinstance(v, str) and v.isdigit():
+                row[key] = v
         media = clean_media(r.get("media"), rej)
         urls = clean_urls(r.get("urls"), rej)
         if media:
