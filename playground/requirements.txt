@@ -1,0 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.6.0+cpu
+rwkv==0.8.32
+fastapi==0.115.12
+uvicorn==0.34.2
