@@ -784,9 +784,19 @@ function formatDate(s) {
 }
 
 function stripHtml(s) {
-  const div = document.createElement('div');
-  div.innerHTML = s || '';
-  return div.textContent || '';
+  const template = document.createElement('template');
+  template.innerHTML = s || '';
+  return template.content.textContent || '';
+}
+
+function escapeText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[ch]);
+}
+
+function articleUrl(value) {
+  return /^https?:\/\//i.test(value || '') ? escapeText(value) : '#';
 }
 
 function truncateSummary(text, maxLength = 320) {
@@ -811,15 +821,15 @@ function renderHero(article) {
   hero.innerHTML = `
     <div>
       <div class="hero-meta">
-        <span class="hero-category">${article.category}</span>
-        <span class="hero-source">${article.source} · ${formatDate(article.published)}</span>
+        <span class="hero-category">${escapeText(article.category)}</span>
+        <span class="hero-source">${escapeText(article.source)} · ${formatDate(article.published)}</span>
       </div>
-      <h1 class="hero-title"><a href="${article.link}" target="_blank" rel="noopener">${article.title}</a></h1>
-      <p class="hero-summary">${summary}</p>
-      <a href="${article.link}" target="_blank" rel="noopener" class="hero-read">Read the full story</a>
+      <h1 class="hero-title"><a href="${articleUrl(article.link)}" target="_blank" rel="noopener">${escapeText(article.title)}</a></h1>
+      <p class="hero-summary">${escapeText(summary)}</p>
+      <a href="${articleUrl(article.link)}" target="_blank" rel="noopener" class="hero-read">Read the full story</a>
     </div>
     <div class="hero-tile">
-      ${article.category}
+      ${escapeText(article.category)}
     </div>
   `;
 }
@@ -830,12 +840,12 @@ function renderTopCard(article, rank) {
     <article class="top-card">
       <div class="top-card-head">
         <span class="top-num">${rank}</span>
-        <h3 class="top-card-title"><a href="${article.link}" target="_blank" rel="noopener">${article.title}</a></h3>
+        <h3 class="top-card-title"><a href="${articleUrl(article.link)}" target="_blank" rel="noopener">${escapeText(article.title)}</a></h3>
       </div>
       <div class="top-card-meta">
-        <span class="top-cat">${article.category}</span>
-        <span>${article.source} · ${formatDate(article.published)}</span>
-        ${pillars ? `<span class="top-pillars">${pillars}</span>` : ''}
+        <span class="top-cat">${escapeText(article.category)}</span>
+        <span>${escapeText(article.source)} · ${formatDate(article.published)}</span>
+        ${pillars ? `<span class="top-pillars">${escapeText(pillars)}</span>` : ''}
       </div>
     </article>
   `;
@@ -873,13 +883,13 @@ function renderBriefFeed(cards, emptyLabel) {
   el.innerHTML = cards.map(c => {
     const srcs = (c.sources || []).map((s, i) =>
       (i ? '<span class="dot">&middot;</span>' : '') +
-      `<a href="${s.url}" target="_blank" rel="noopener" title="${(s.headline||'').replace(/"/g,'&quot;')}">${s.source}</a>`
+      `<a href="${articleUrl(s.url)}" target="_blank" rel="noopener" title="${escapeText(s.headline)}">${escapeText(s.source)}</a>`
     ).join('');
     const more = (c.source_count > (c.sources||[]).length) ? '<span class="dot">&middot;</span>and more' : '';
     return `<article class="ih-brief-card">
-      <p class="ih-brief-kicker">${c.kicker || ''}</p>
-      <h3 class="ih-brief-title">${c.narrative || ''}</h3>
-      <p class="ih-brief-para">${c.paragraph || ''}</p>
+      <p class="ih-brief-kicker">${escapeText(c.kicker || '')}</p>
+      <h3 class="ih-brief-title">${escapeText(c.narrative || '')}</h3>
+      <p class="ih-brief-para">${escapeText(c.paragraph || '')}</p>
       <div class="ih-brief-src">${srcs}${more}</div>
     </article>`;
   }).join('');
@@ -910,7 +920,7 @@ function renderTopSection(articles, ranking) {
       seen.add(a.link);
       return true;
     })
-    .slice(0, 5);
+    .slice(0, ranking?.top_n || 5);
   if (tops.length === 0) {
     grid.innerHTML = '';
     return;
@@ -925,10 +935,10 @@ function renderCard(article) {
   const summary = stripHtml(article.summary).slice(0, 120);
   return `
     <article class="card">
-      <div class="card-category">${article.category}</div>
-      <h3 class="card-title"><a href="${article.link}" target="_blank" rel="noopener">${article.title}</a></h3>
-      <p class="card-summary">${summary}</p>
-      <div class="card-source">${article.source}</div>
+      <div class="card-category">${escapeText(article.category)}</div>
+      <h3 class="card-title"><a href="${articleUrl(article.link)}" target="_blank" rel="noopener">${escapeText(article.title)}</a></h3>
+      <p class="card-summary">${escapeText(summary)}</p>
+      <div class="card-source">${escapeText(article.source)}</div>
     </article>
   `;
 }
@@ -954,7 +964,7 @@ function renderSections(articles) {
     if (!items || items.length === 0) return;
     const section = document.createElement('div');
     section.innerHTML = `
-      <h2 class="section-title">${cat}</h2>
+      <h2 class="section-title">${escapeText(cat)}</h2>
       <div class="card-grid">
         ${items.map(renderCard).join('')}
       </div>
@@ -972,7 +982,8 @@ function filterArticles(articles, category) {
   // no downstream render path can surface it again.)
   const clean = articles.filter(a => !a._noise);
   if (category === 'all') return clean;
-  return clean.filter(a => a.category === category);
+  return clean.filter(a => a.category === category)
+    .sort((a, b) => (b._score || 0) - (a._score || 0));
 }
 
 function render(data, activeCat = 'all') {
@@ -988,27 +999,22 @@ function render(data, activeCat = 'all') {
   if (briefTitle) briefTitle.textContent = activeCat === 'all' ? 'The Brief' : `The Brief · ${activeCat[0].toUpperCase()}${activeCat.slice(1)}`;
   renderBriefFeed(briefCardsForCategory(allBriefCards, articlesByUrl, activeCat), activeCat === 'all' ? 'brief' : activeCat);
 
+  renderTopSection(data.articles, data.ranking);
   if (filtered.length === 0) {
     document.getElementById('contentSections').innerHTML = '';
     return;
   }
 
-  // Top News renders on every tab; it sits in the hero above the brief.
-  // Hero renders on every view with that view's newest story (original
-  // behavior); tab grids skip their first story since it IS the hero.
-  // filtered is already noise-free (see filterArticles), so filtered[0]
-  // can never be an ad again.
-  const isHome = activeCat === 'all';
-  renderTopSection(data.articles, data.ranking);
+  // Top News is global. Category tabs have no separate story hero.
 
-  if (isHome) {
+  if (activeCat === "all") {
     renderSections(filtered);
   } else {
     const container = document.getElementById('contentSections');
     container.innerHTML = `
       <h2 class="section-title">${activeCat}</h2>
       <div class="card-grid">
-        ${filtered.slice(1).map(renderCard).join('')}
+        ${filtered.map(renderCard).join('')}
       </div>
     `;
   }
@@ -1061,3 +1067,4 @@ init();
 </script>
 </body>
 </html>
+

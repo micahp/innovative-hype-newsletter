@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""feed_aggregator.py — fetch all RSS feeds (66 configured), output JSON for the web page.
+"""feed_aggregator.py — fetch all RSS feeds, output JSON for the web page.
 
 Handles blocking: rotates User-Agent, short timeout, per-feed isolation,
 RSSHub fallbacks for blocked sources. Failed feeds are logged and skipped.
@@ -14,7 +14,15 @@ a negative modifier. Deterministic, no LLM, reruns every 2h via cron.
 Output: web/articles.json = {"updated": ISO, "feeds_ok": N, "feeds_fail": N, "articles": [...]}
 """
 
+from concurrent.futures import ThreadPoolExecutor
+import calendar
+from email.utils import formatdate, parsedate_to_datetime
 import feedparser
+from urllib.parse import urlsplit
+if __package__:
+    from .beat_sources import configure, discovery, ADDITIONS
+else:
+    from beat_sources import configure, discovery, ADDITIONS
 import json
 import os
 import re
@@ -162,12 +170,15 @@ FEEDS = [
     {"name": "Austin Chronicle", "url": "https://www.austinchronicle.com/feeds/news/", "category": "culture"},
 ]
 
+configure(FEEDS)
+
 # === RANKING: source tiers ===
 # T1 = flagship editorial / wire-grade (can anchor TOP NEWS)
 # T2 = strong beat coverage (solid, worth a top slot on a good story)
 # T3 = niche / secondary (still valuable, rarely the lead)
 # T4 = aggregator / generic (HN frontpage: signal but not authority)
 SOURCE_TIERS = {
+    **dict.fromkeys(ADDITIONS, 2),
     # TECHNOLOGY
     "MIT Technology Review": 1,
     "Ars Technica": 1,
@@ -320,6 +331,9 @@ RECENCY_HALF_LIFE_HOURS = 36
 
 # How many top stories to flag.
 TOP_N = 7
+# A verified pair of signals can earn the existing three-pillar maximum,
+# without stacking another 4.5 on an article already at that ceiling.
+EVIDENCE_FIT = 4.5
 
 # How many top-scored stories get full-text fetched (teaser-only feeds).
 FETCH_BODY_TOP_N = 15
@@ -410,13 +424,63 @@ def _load_voice_terms():
 _VOICE_TERMS = _load_voice_terms()
 
 
+# City names also occur in sports and tech bylines. Reject probable person
+# names, retaining civic nouns and explicit location phrases.
+def _austin_place(title):
+    for hit in re.finditer(r"\baustin\b", title, re.I):
+        before, after = title[:hit.start()], title[hit.end():]
+        if re.search(r"\b(in|near|downtown|across|from|to|outside|east|west|south|north) $", before, re.I):
+            return True
+        if re.match(r",\s*(?:TX\b|Texas\b)", after, re.I):
+            return True
+        if re.match(r"\s+(city|school|council|police|housing|rent|man|woman|mayor|"
+                    r"highrise|apartment|mixed.use|mixed.income|chip|campus|airport|"
+                    r"real estate|FC|ISD|business|office|startup|transit|housing|home|"
+                    r"residents?|voters?|community|energy|tech|water|development)\b", after, re.I):
+            return True
+        if re.match(r",\s*[A-Z][a-z]+\s+[A-Z][a-z]+", after):
+            continue
+        if not re.match(r"\s+[A-Z][a-z]+\b", after):
+            return True
+    return False
+
+
 def voice_hits(title):
-    """Subjects from voice_terms.txt present in this headline."""
     t = (title or "").lower()
-    return [w for w, rx in _VOICE_TERMS if rx.search(t)]
+    return [w for w, rx in _VOICE_TERMS if rx.search(t)
+            and (w != "austin" or _austin_place(title))]
 
 
-def score_article(article):
+# Paired evidence, never specific people, teams, URLs or fixture IDs.
+def editorial_signal(article):
+    title = article["title"].lower()
+    evidence = " ".join([title, article.get("summary") or "",
+                         (article.get("_body") or "")[:2500]]).lower()
+    if article.get("category") == "sports":
+        if (re.search(r"\b(trophy|league|owners?|athletic department|team|stadium|clubs?)\b", title)
+                and re.search(r"\b(giving money|donations?|donated|tax breaks?|subsidies|public funds?)\b", title)):
+            return "sports funding"
+        if (re.search(r"\b(giveaway|merchandise|jerseys?|uniforms?|promotional night)\b", title)
+                and re.search(r"\b(typo|misspell\w*|misprint\w*|printing error)\b", evidence)):
+            return "fan merchandise error"
+        if (re.search(r"\bbowl( game)?\b", evidence) and
+                re.search(r"\b(man of my word|honor\w* (?:his |her |my )?(?:commitment|contract)|"
+                          r"chose to play|decision to play|opted to play|signed a contract to play)\b", evidence)):
+            return "athlete commitment"
+    if (re.search(r"\b(trust|foundation|school district|isd|city|state|county|taxpayers?|"
+                  r"comptroller|public funds?|texas|stadium|franchise)\b", title)
+            and re.search(r"\b(buy back|buyback|bonds?|tax breaks?|subsid(?:y|ies)|"
+                          r"recapture|tax abatements?|sponsorships?|donated|grants? to)\b", title)):
+        return "public or institutional money"
+    if ((article.get("source") == "College Station" or
+         re.search(r"\b(texas|houston|dallas|college station|i-45)\b", title))
+            and re.search(r"\b(driverless|autonomous trucks?|chip plant|semiconductor|"
+                          r"chip factory|manufacturing plant|chip fab|tsmc)\b", title)):
+        return "local infrastructure"
+    return None
+
+
+def score_article(article, now=None):
     """Weighted editorial score for one article dict. Adds _score, _pillars,
     _noise to the dict in place. score = source_tier + recency_decay + pillar_fit
     - noise penalty (hard cap).
@@ -425,14 +489,13 @@ def score_article(article):
       source_tier: T1=3, T2=2, T3=1, T4=0.5  (authority helps, doesn't dominate)
       recency:     2.0 * 0.5^(age/36h)       (half-life 36h, max 2.0)
       pillar_fit:  +1.5 per pillar, cap +4.5 (editorial fit is the strongest signal)
-    Max ~9.5, floor ~2.5. A T1 zero-pillar story (~5.5) still loses to a T2
-    three-pillar story (~8.5), which is the intended bias: fit > brand."""
+    Paired evidence raises fit to 4.5. Headline voice points are separate."""
     # Source tier (lower tier number = better)
     tier = SOURCE_TIERS.get(article.get("source"), 3)
     source_score = {1: 3.0, 2: 2.0, 3: 1.0, 4: 0.5}.get(tier, 1.0)
 
     # Recency: exponential decay with 36h half-life
-    now = time.time()
+    now = time.time() if now is None else now
     ts = article.get("_ts", 0)
     age_h = (now - ts) / 3600.0 if ts else 24 * 30  # no date = very old
     recency = 2.0 * (0.5 ** (age_h / RECENCY_HALF_LIFE_HOURS))
@@ -452,41 +515,116 @@ def score_article(article):
     vhits = voice_hits(title)
     voice = min(VOICE_BOOST * len(vhits), VOICE_BOOST_CAP)
 
-    score = source_score + recency + pillar_score + voice
+    signal = editorial_signal(article) if not noise else None
+    article["_editorial"] = signal
+    fit = max(pillar_score, EVIDENCE_FIT if signal else 0)
+    score = source_score + recency + fit + voice
     article["_score"] = round(score, 3)
     article["_voice"] = vhits
     article["_pillars"] = sorted(pillars)
     article["_noise"] = bool(noise)
     return article
 
-def fetch_feed(feed_config, ua_index=0):
-    """Try to fetch a single feed, with RSSHub fallback. Returns list of articles or []."""
-    if feed_config.get("kind") == "sitemap":
-        return fetch_sitemap(feed_config, ua_index)
-    url = feed_config["url"]
-    fallback = feed_config.get("fallback")
-    ua = UA_ROTATE[ua_index % len(UA_ROTATE)]
-    
-    # Try primary URL
-    parsed = feedparser.parse(url, agent=ua, request_headers={
-        "Accept": "application/rss+xml, application/xml, text/xml, */*",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Connection": "close",
-    })
-    if parsed.entries:
-        return _to_articles(parsed.entries, feed_config)
-    
-    # Try RSSHub fallback if provided
-    if fallback:
-        parsed = feedparser.parse(fallback, agent=ua, request_headers={
-            "Accept": "application/rss+xml, application/xml, text/xml, */*",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Connection": "close",
-        })
-        if parsed.entries:
-            return _to_articles(parsed.entries, feed_config)
-    
+# Only cache within a refresh. HN beats filter the same input locally.
+def _entries(url, ua, cache):
+    if url not in cache:
+        req = urllib.request.Request(url, headers={"User-Agent": ua,
+            "Accept": "application/rss+xml, application/atom+xml, application/xml, */*"})
+        with urllib.request.urlopen(req, timeout=12) as response:
+            data = response.read(8_000_001)
+            if len(data) > 8_000_000:
+                raise ValueError("oversized feed")
+            base = response.geturl()
+        entries = feedparser.parse(data, response_headers={"content-location": base}).entries
+        if "hnrss.org/" not in url:
+            return entries
+        cache[url] = entries
+    return cache[url]
+
+
+def fetch_feed(feed_config, ua_index=0, cache=None, health=None):
+    cache = {} if cache is None else cache
+    cfg = feed_config
+    attempts = []
+    if health is not None:
+        health[cfg["name"]] = attempts
+    routes = [(cfg.get("kind", "discovery" if cfg.get("gnews") else "rss"), cfg["url"])]
+    if cfg.get("fallback"):
+        routes.append(("alternate", cfg["fallback"]))
+    if cfg.get("search"):
+        routes.append(("hn-search", cfg["search"]))
+    if cfg.get("scope") and not cfg.get("gnews"):
+        routes.append(("discovery", discovery(cfg["scope"])))
+    if cfg["name"] == "NYT Business":
+        # Dated article paths include /YYYY/MM/DD/business/ and can be
+        # missed by the section-prefix query.
+        routes.append(("discovery", discovery("nytimes.com (markets OR economy OR business OR companies)")))
+    for route, url in routes:
+        record = {"route": route, "count": 0, "attempt": len(attempts)+1}
+        attempts.append(record)
+        try:
+            if route == "sitemap":
+                rows = fetch_sitemap(cfg, ua_index)
+            else:
+                if route == "hn-search":
+                    with urllib.request.urlopen(url, timeout=15) as response:
+                        hits = json.loads(response.read(2_000_000))["hits"]
+                    entries = [dict(title=h["title"], published=formatdate(h["created_at_i"], usegmt=True),
+                                    link="https://news.ycombinator.com/item?id=" + str(h["objectID"]))
+                               for h in hits if h.get("title")]
+                else:
+                    entries = _entries(url, UA_ROTATE[ua_index % len(UA_ROTATE)], cache)
+                if cfg.get("pattern"):
+                    pattern = re.compile(r"\b(?:" + cfg["pattern"] + r")\b", re.I)
+                    entries = [e for e in entries if pattern.search(e.get("title", ""))]
+                if route == "discovery" and cfg["name"] == "NYT Business":
+                    business = re.compile(r"\b(market[s]?|economy|business|companies|investors?|"
+                                          r"bank[s]?|stocks?|profits?|merger|wall street|inflation|"
+                                          r"tariffs?|earnings|interest rates?|debt|retailers?)\b", re.I)
+                    entries = [e for e in entries if business.search(e.get("title", ""))]
+                if route == "discovery" and cfg.get("scope"):
+                    domain = cfg["scope"].split()[0].split("/")[0]
+                    entries = [e for e in entries if same_domain(
+                        e.get("source", {}).get("href", ""), domain)]
+                elif cfg.get("section"):
+                    entries = [e for e in entries if cfg["section"] in e.get("link", "")]
+                if "scope" in cfg or cfg.get("pattern"):
+                    entries = sorted(entries, key=entry_time, reverse=True)
+                rows = _to_articles(entries, dict(cfg, gnews=route == "discovery"))
+            rows = [a for a in rows if urlsplit(a["link"]).scheme in ("http", "https")
+                    and urlsplit(a["link"]).hostname]
+            if "scope" in cfg or cfg.get("pattern"):
+                now = time.time()
+                recent = [a for a in rows if now - 30 * 86400 <= entry_time(a) <= now + 900]
+                record["stale_or_undated"] = len(rows) - len(recent)
+                rows = recent
+            record["count"] = len(rows)
+            if rows:
+                for a in rows:
+                    a["_route"] = route
+                return rows
+            record["error"] = "no usable matching entries"
+        except Exception as exc:
+            record["error"] = str(exc)[:140] or type(exc).__name__
     return []
+
+
+def entry_time(row):
+    parsed = row.get("published_parsed") or row.get("updated_parsed")
+    try:
+        if parsed:
+            return calendar.timegm(parsed)
+        dt = parsedate_to_datetime(row.get("published", ""))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return 0
+
+
+def same_domain(url, domain):
+    host = urlsplit(url).hostname or ""
+    return host == domain or host.endswith("." + domain)
 
 
 def _rfc2822_from_iso(v):
@@ -586,11 +724,11 @@ def _to_articles(entries, feed_config):
     for entry in entries[:20]:
         title = entry.get("title", "").strip()
         if gnews and title:
-            for sfx in _GNEWS_SUFFIXES:
-                if title.endswith(" - " + sfx):
+            for sfx in (entry.get("source", {}).get("title", ""), *_GNEWS_SUFFIXES):
+                if sfx and title.endswith(" - " + sfx):
                     title = title[: -len(" - " + sfx)].strip()
                     break
-        if not title:
+        if not title or (gnews and re.match(r"^(?:- |From [^ ]+\.(?:com|org|net)$)", title)):
             continue
         # A Google News description is an HTML anchor to the news.google.com
         # redirect page, never editorial text — keep it out of the pool
@@ -605,7 +743,10 @@ def _to_articles(entries, feed_config):
             # Front Office Sports, Ars Technica, Verge). Stored as _body for
             # theming/briefs; stripped of HTML, capped at 6000 chars.
             body = _extract_body(entry)
-        published = entry.get("published", "")
+        published = entry.get("published") or entry.get("updated", "")
+        parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+        if parsed:
+            published = formatdate(entry_time(entry), usegmt=True)
         articles.append({
             "title": title,
             "link": link,
@@ -634,14 +775,53 @@ def _extract_body(entry):
     return text[:6000]
 
 
+def select_top(all_articles):
+    # Respect the same noise filter as the homepage.
+    # Dated-only rule (2026-08-21): an article with no parseable date has
+    # unknown freshness ("Offering Zero Data Retention" was undated, age=∞,
+    # recency≈0, yet took a Top slot on tier+pillars). No date → never TOP.
+    # Diversity constraints: max 2 per source, max 2 per category in top N —
+    # one vendor (OpenAI Blog) or one beat (all business) must not own the
+    # top shelf.
+    scored = [a for a in all_articles if not a["_noise"] and a.get("_ts", 0) > 0]
+    scored.sort(key=lambda x: -x["_score"])
+    top_ids = set()
+    links = set()
+    src_count = {}
+    cat_count = {}
+    for a in scored:
+        if len(top_ids) >= TOP_N:
+            break
+        if not a.get("link") or a["link"] == "#" or a["link"] in links:
+            continue
+        src = a.get("source", "")
+        cat = a.get("category", "")
+        if src_count.get(src, 0) >= 2 or cat_count.get(cat, 0) >= 2:
+            continue
+        links.add(a["link"])
+        top_ids.add(id(a))
+        src_count[src] = src_count.get(src, 0) + 1
+        cat_count[cat] = cat_count.get(cat, 0) + 1
+    for a in all_articles:
+        a["top"] = id(a) in top_ids
+
+
 def main():
     all_articles = []
     feeds_ok = 0
     feeds_fail = 0
     fail_log = []
+    cache, health = {}, {}
 
-    for i, feed in enumerate(FEEDS):
-        articles = fetch_feed(feed, ua_index=i)
+    def collect(item):
+        i, feed = item
+        return fetch_feed(feed, ua_index=i, cache=cache, health=health)
+
+    # Preserve feed order for tie-breaking. Keep concurrent requests bounded
+    # within the cron budget, and never share a cache across editions.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        batches = list(pool.map(collect, enumerate(FEEDS)))
+    for feed, articles in zip(FEEDS, batches):
         if articles:
             feeds_ok += 1
             all_articles.extend(articles)
@@ -650,23 +830,10 @@ def main():
             feeds_fail += 1
             fail_log.append(feed["name"])
             print(f"  XX  {feed['name']} — FAILED")
-        # Be polite — short sleep between feeds
-        time.sleep(0.3)
 
-    # Sort: articles with a parseable date first, then by source.
-    # strptime's %z never accepts the "GMT" zone name (Google News pubDates,
-    # among others), so fall back to the RFC2822 parser before calling a
-    # date undated — an undated article silently sinks in every sort.
-    from email.utils import parsedate_to_datetime
+
     for a in all_articles:
-        try:
-            dt = datetime.strptime(a["published"], "%a, %d %b %Y %H:%M:%S %z")
-            a["_ts"] = dt.timestamp()
-        except ValueError:
-            try:
-                a["_ts"] = parsedate_to_datetime(a["published"]).timestamp()
-            except Exception:
-                a["_ts"] = 0
+        a["_ts"] = entry_time(a)
 
     # Dedupe by normalized title (keep the highest-tier source for dupes).
     # Same story hits multiple feeds (TechCrunch + TechCrunch AI); a dupe
@@ -744,32 +911,6 @@ def main():
     if voice_dead:
         print("  never fired: " + ", ".join(voice_dead))
 
-    # Top stories: highest score, exclude noise-capped items (they can still
-    # show in the feed below, just never as TOP NEWS).
-    # Dated-only rule (2026-08-21): an article with no parseable date has
-    # unknown freshness ("Offering Zero Data Retention" was undated, age=∞,
-    # recency≈0, yet took a Top slot on tier+pillars). No date → never TOP.
-    # Diversity constraints: max 2 per source, max 2 per category in top N —
-    # one vendor (OpenAI Blog) or one beat (all business) must not own the
-    # top shelf.
-    scored = [a for a in all_articles if not a["_noise"] and a.get("_ts", 0) > 0]
-    scored.sort(key=lambda x: -x["_score"])
-    top_ids = set()
-    src_count = {}
-    cat_count = {}
-    for a in scored:
-        if len(top_ids) >= TOP_N:
-            break
-        src = a.get("source", "")
-        cat = a.get("category", "")
-        if src_count.get(src, 0) >= 2 or cat_count.get(cat, 0) >= 2:
-            continue
-        top_ids.add(id(a))
-        src_count[src] = src_count.get(src, 0) + 1
-        cat_count[cat] = cat_count.get(cat, 0) + 1
-    for a in all_articles:
-        a["top"] = id(a) in top_ids
-
     # === Full article text for the top stories ===
     # Feeds with content:encoded already have _body. For teaser-only feeds
     # (TechCrunch, CNBC, OpenAI, Economist, etc.) fetch the page via
@@ -825,21 +966,29 @@ def main():
         print(f"Fetched full text for {fetched} top stories "
               f"({gnews_skipped} gnews items skipped, headline-only by design)")
 
+    # Recompute after extraction so a newly available fact counts this cycle.
+    cutoff = time.time()
+    for article in all_articles:
+        score_article(article, now=cutoff)
+    select_top(all_articles)
+
     output = {
         "updated": datetime.now(timezone.utc).isoformat(),
         "feeds_ok": feeds_ok,
         "feeds_fail": feeds_fail,
         "feeds_total": len(FEEDS),
         "feed_failures": fail_log,
+        "feed_health": health,
         "ranking": {
-            # v2 = the fourth term. The name changes with the formula so a
+            # The name changes with the formula so a
             # stored articles.json says which scorer produced it.
-            "name": "weighted_editorial_v2_voice",
-            "source_tiers": "T1=4,T2=3,T3=2,T4=1",
+            "name": "weighted_editorial_v3_evidence",
+            "source_tiers": "T1=3,T2=2,T3=1,T4=0.5",
             "recency_half_life_hours": RECENCY_HALF_LIFE_HOURS,
             "pillar_cap": 3,
             "noise_penalty": "hard_cap",
             "top_n": TOP_N,
+            "evidence_fit_floor": EVIDENCE_FIT,
             "voice_terms_path": os.path.relpath(
                 VOICE_TERMS_PATH,
                 os.path.join(os.path.dirname(__file__), "..")),
@@ -858,8 +1007,12 @@ def main():
 
     os.makedirs(WEB, exist_ok=True)
     out_path = os.path.join(WEB, "articles.json")
-    with open(out_path, "w") as f:
+    if not feeds_ok or not all_articles:
+        raise RuntimeError("Empty refresh, preserving previous edition")
+    temp = out_path + ".%s.tmp" % os.getpid()
+    with open(temp, "w") as f:
         json.dump(output, f, indent=2)
+    os.replace(temp, out_path)
 
     print(f"\n=== DONE: {feeds_ok}/{len(FEEDS)} feeds OK, {len(all_articles)} articles total ===")
     if fail_log:
@@ -868,3 +1021,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
