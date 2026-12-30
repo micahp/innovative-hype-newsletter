@@ -75,6 +75,9 @@ schedules them**, and `pull_substack.py` in particular should stay manual.
 | `config.yaml` | Feeds and filters. Secrets in `config.local.yaml` (gitignored) |
 | `corpus/` | Voice sources. `INDEX.md` and `README.md` describe each |
 | `web/index.html` | The feed page. **Hand-maintained; no script writes it** |
+| `scripts/collection.py`, `scripts/build_collection.py` | The content collection → `web/collection.json` |
+| `scripts/editorial.py` | Approve / reject collection items |
+| `content/` | Curated entries and the approval log. `content/README.md` |
 | `docs/CONTEXT-*.md` | Day summaries. Newest first, read before changing anything |
 | `.claude/skills/fail-loudly/` | Load before touching any pipeline input |
 
@@ -116,6 +119,14 @@ broken from outside.
   `enabled: false` to deleting rows: adding a source wakes them.
 - **The paragraph still restates the headline.**
 - **The brief page has never been inspected in a browser** at any viewport.
+
+## The collection: feed, Screening Room, Archive, Lab
+
+The site's sections beyond the brief (`/feed/`, `/watch/`, `/archive/`,
+`/labs/`, `/goypedia/`) all render from one approved-only collection,
+`web/collection.json`, built by `scripts/build_collection.py` from the X
+corpus plus `content/entries.yaml`. Nothing publishes without an `approved`
+row in `content/decisions.jsonl`. See `content/README.md`.
 
 ## Legacy: the Substack newsletter path
 

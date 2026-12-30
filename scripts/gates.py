@@ -54,6 +54,7 @@ SPEC_GATES = {
     "G10": "keep-cards",
     "G11": "source-align",
     "G12": "no-card-deleted",
+    "G13": "followups-ran",
 }
 
 _RAN = []
@@ -318,6 +319,32 @@ def main():
               f"{len(brief_keys)} brief cards present; states consistent")
         return True
     results.append(run_gate("G12 no-card-deleted", g12))
+
+    # --- G13: the follow-up pass on kept stories ran (scripts/followups.py) ---
+    # It adds follow-up coverage of stories the desk kept, so a dead pass looks
+    # exactly like a quiet news week. Read what ran, not that a key exists:
+    # the block must be there, its status ok (not error, not every search
+    # failed, not zero kept stories in the window), and it must have searched
+    # something unless every story was searched recently.
+    def g13():
+        fu = feed.get("followups")
+        if not isinstance(fu, dict):
+            print("      articles.json has no followups block: the pass never ran")
+            return False
+        print("      %s kept in window, %s stories, %s due, %s run, %s failed, "
+              "%s results, %s added"
+              % tuple(fu.get(k, "?") for k in (
+                  "kept_in_window", "stories", "queries_due", "queries_run",
+                  "queries_failed", "results", "added")))
+        if fu.get("status") != "ok":
+            print("      status %s: %s" % (fu.get("status"),
+                                         fu.get("error") or fu.get("failures")))
+            return False
+        if fu.get("queries_due") and not fu.get("queries_run"):
+            print("      searches were due and none ran")
+            return False
+        return True
+    results.append(run_gate("G13 followups-ran", g13))
 
     # --- G3: three ways to qualify ---
     def g3():

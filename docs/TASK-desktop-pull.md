@@ -63,7 +63,9 @@ Collect strictly after that id.
    rejects and counts non-string ids. An early run shipped 117 rows with no ids
    and every one was unusable.
 5. If a row's author is not that profile, drop it. An early attempt shipped
-   home-feed rows into the geoppls file.
+   home-feed rows into the geoppls file. **One exception:** a post the profile
+   itself reposted (X labels it "<name> reposted") is kept, as a `kind:
+   "repost"` row. See "Kinds" below.
 6. Skip ad slots, "Who to follow", promoted cards, poll fragments.
 
 ### Media
@@ -89,6 +91,28 @@ The corpus literally holds
 Read the anchor's `href` and put real URLs in a `urls` array. Leave `text` as
 the rendered text; do not repair it.
 
+### Kinds (for the Innovative Hype feed)
+
+The Innovative Hype site's feed shows what the account posts, reposts, replies
+to and quotes, so each row says which it is. Without this the server can only
+guess from a leading `@`, and a quote-post is indistinguishable from a post.
+
+- `kind`: `post`, `repost`, `reply` or `quote`. Optional for back-compat, but
+  emit it on every row from now on.
+- `repost`: the row's `id` is the original post's id (read it from the post's
+  timestamp link), `text` is the original's text, and `reposted_from` is the
+  original author's handle without `@`. Do not drop it for having another author.
+- `quote`: `text` is the account's own words; put the quoted post's id in
+  `quoted_id` (a JSON string).
+- `reply`: put the replied-to post's id in `in_reply_to_id` when the page shows
+  it. Replies live on `x.com/<handle>/with_replies`, not the main profile tab;
+  scroll that tab too if replies should reach the feed.
+
+`ingest_desktop.py` keeps `repost` rows out of `corpus/<handle>.jsonl`, because
+that file feeds the voice profile and a repost is someone else's words. The
+feed reads them straight from `corpus/desktop/`, which is why the drop files
+must stay in git after ingest.
+
 ## Output
 
 ```
@@ -97,7 +121,8 @@ corpus/desktop/<YYYY-MM-DD>/innovativehype.jsonl
 ```
 
 One JSON object per line, UTF-8, no blank lines. `id`, `date`, `text` required;
-`media` and `urls` optional and omitted entirely when empty.
+`media`, `urls`, `kind`, `reposted_from`, `quoted_id` and `in_reply_to_id`
+optional and omitted entirely when empty.
 
 ```json
 {"id": "2094917087898595500",

@@ -7,6 +7,11 @@ card_verdicts.jsonl and GET /api/verdicts returns the latest verdict per
 card so the page can show its saved state. Verdicts are a LOG: nothing
 reads them into prompts or rankings unless he says so.
 
+The collection's editorial inbox (web/inbox.html) uses the same server:
+POST /api/decision {id, decision: approved|rejected|pending, note?} appends to
+content/decisions.jsonl through scripts/collection.py and rebuilds
+web/collection.json, so an approval shows on the public pages at once.
+
 Usage: python3 scripts/serve.py [port]   (default 8099, same as serve.sh)
 """
 import json
@@ -17,6 +22,9 @@ from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_collection  # noqa: E402
+import collection as C  # noqa: E402
 WEB = os.path.join(REPO, "web")
 VERDICTS = os.path.join(REPO, "card_verdicts.jsonl")
 _lock = threading.Lock()
@@ -60,7 +68,46 @@ class Handler(SimpleHTTPRequestHandler):
             return
         super().do_GET()
 
+    def _decision(self):
+        # Approving publishes. This server listens on 0.0.0.0 for the dev
+        # pages, so decisions are taken from loopback only (reach the inbox
+        # over an SSH tunnel) unless IH_ALLOW_REMOTE_DECISIONS=1 is set.
+        if (self.client_address[0] not in ("127.0.0.1", "::1")
+                and os.environ.get("IH_ALLOW_REMOTE_DECISIONS") != "1"):
+            self._json({"ok": False, "error": "decisions are accepted from localhost only"}, status=403)
+            return
+        try:
+            row = json.loads(self._read_body())
+            item_id = str(row["id"]).strip()
+            rec = C.decision_row(item_id, str(row["decision"]).strip(),
+                                 str(row.get("note") or "").strip()[:2000], "inbox")
+        except Exception:
+            self._json({"ok": False, "error": "need JSON {id, decision: approved|rejected|pending, note?}"},
+                       status=400)
+            return
+        with _lock:
+            try:
+                known = set(C.load_entries()) | set(C.load_posts(C.Report()))
+            except C.CollectionError as err:
+                self._json({"ok": False, "error": str(err)}, status=500)
+                return
+            if item_id not in known:
+                self._json({"ok": False, "error": f"unknown id {item_id}"}, status=404)
+                return
+            with open(C.DECISIONS, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            rc = build_collection.main([])
+        if rc != 0:
+            # The decision is saved; the rebuild failed and printed why.
+            self._json({"ok": False, "saved": True, "error": "decision saved, rebuild failed: see server log"},
+                       status=500)
+            return
+        self._json({"ok": True, "decision": rec})
+
     def do_POST(self):
+        if self.path.split("?")[0] == "/api/decision":
+            self._decision()
+            return
         if self.path.split("?")[0] != "/api/verdict":
             self.send_error(404)
             return
