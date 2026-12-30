@@ -15,3 +15,8 @@ __pycache__/
 # Tweet media fetched from X CDN. Regenerable from the urls in the corpus
 # via scripts/fetch_media.py, and binary, so it does not belong in git.
 corpus/media/
+
+# Local playground dependencies, never commit model weights
+.playground-venv/
+playground/*.pth
+playground/*.pth.part

@@ -19,7 +19,7 @@ BACKUP_DIR="${BACKUP_DIR:-/var/backups/ih-site}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
 # Homepage served as index.html; everything else copied under its own name.
-PAGES=(brief.html newsletter.html)
+PAGES=(brief.html newsletter.html research.html)
 DATA=(articles.json brief-cards.json brief-feed.json)
 
 for f in index.html "${PAGES[@]}" "${DATA[@]}"; do
